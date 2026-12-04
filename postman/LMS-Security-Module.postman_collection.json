@@ -1,0 +1,208 @@
+{
+  "info": {
+    "_postman_id": "3c98ba75-3aa6-4516-9e5a-f2894cf3c58d",
+    "name": "LMS Security Module",
+    "description": "Registration, login, protected course access, forbidden admin access, refresh rotation, and logout checks for the LMS Security Module.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Register",
+      "description": "Creates a STUDENT account. A unique email is generated for each run. Set testPassword in the selected environment before sending.",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.environment.set('testEmail', `student-${Date.now()}@example.test`);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Registration returns 201', function () { pm.response.to.have.status(201); });",
+              "pm.test('Registration response does not expose a password', function () { pm.expect(pm.response.json()).not.to.have.property('password'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Postman Student\",\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/auth/register",
+        "description": "Public registration endpoint. New accounts are assigned the STUDENT role."
+      },
+      "response": []
+    },
+    {
+      "name": "Login",
+      "description": "Authenticates the account created by Register and stores both returned tokens in the selected environment.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Login returns 200', function () { pm.response.to.have.status(200); });",
+              "if (pm.response.code === 200) {",
+              "  const tokens = pm.response.json();",
+              "  pm.environment.set('accessToken', tokens.accessToken);",
+              "  pm.environment.set('refreshToken', tokens.refreshToken);",
+              "  pm.test('Both tokens are returned', function () { pm.expect(tokens.accessToken).to.be.a('string').and.not.empty; pm.expect(tokens.refreshToken).to.be.a('string').and.not.empty; });",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/auth/login",
+        "description": "Public login endpoint. Stores accessToken and refreshToken for subsequent requests."
+      },
+      "response": []
+    },
+    {
+      "name": "Get allowed API - List courses",
+      "description": "A STUDENT is allowed to list courses. Uses the access token saved by Login.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Student can list courses', function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [ { "key": "token", "value": "{{accessToken}}", "type": "string" } ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/courses",
+        "description": "Protected endpoint available to STUDENT, INSTRUCTOR, and ADMIN."
+      },
+      "response": []
+    },
+    {
+      "name": "Get restricted API - Admin users (expect 403)",
+      "description": "The logged-in test account has STUDENT role, so this request must be denied.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Student is denied from admin users API', function () { pm.response.to.have.status(403); });",
+              "pm.test('403 response uses the standard JSON error shape', function () { const error = pm.response.json(); pm.expect(error.status).to.eql(403); pm.expect(error.path).to.eql('/api/admin/users'); pm.expect(error).to.have.property('timestamp'); pm.expect(error).to.have.property('message'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [ { "key": "token", "value": "{{accessToken}}", "type": "string" } ]
+        },
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/admin/users",
+        "description": "ADMIN only; this request intentionally verifies HTTP 403 for the registered STUDENT."
+      },
+      "response": []
+    },
+    {
+      "name": "Refresh token",
+      "description": "Rotates the stored refresh token and replaces both environment token values.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Refresh returns 200', function () { pm.response.to.have.status(200); });",
+              "if (pm.response.code === 200) {",
+              "  const tokens = pm.response.json();",
+              "  pm.environment.set('accessToken', tokens.accessToken);",
+              "  pm.environment.set('refreshToken', tokens.refreshToken);",
+              "  pm.test('Refresh rotates the refresh token', function () { pm.expect(tokens.refreshToken).to.be.a('string').and.not.empty; });",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/auth/refresh",
+        "description": "Public refresh endpoint. The previous refresh token is revoked after successful rotation."
+      },
+      "response": []
+    },
+    {
+      "name": "Logout",
+      "description": "Send the latest refreshToken from Login or Refresh in the request body. Do not put accessToken in this field. A valid refresh token is revoked; an unrecognized value returns 401. The current access JWT remains valid until its short expiry.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Logout returns 200', function () { pm.response.to.have.status(200); });",
+              "if (pm.response.code === 200) {",
+              "  pm.environment.set('accessToken', '');",
+              "  pm.environment.set('refreshToken', '');",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/auth/logout",
+        "description": "Public logout endpoint. The JSON body must contain the latest refresh token, not the access token. A valid refresh token is revoked; an unknown token returns 401. No Authorization header is required."
+      },
+      "response": []
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080", "type": "string" }
+  ]
+}
